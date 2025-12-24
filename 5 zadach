@@ -1,0 +1,491 @@
+//ЗАДАЧА 1
+#include <iostream>
+#include <fstream>
+#include <vector>
+#include <cmath>
+#include <cstdio>
+
+using namespace std;
+
+namespace TrajectoryTask {
+
+    class Trajectory {
+    public:
+        vector<double> t;
+        vector<double> x;
+
+        // Загрузка данных из файла
+        bool loadFromFile(const string& filename) {
+            ifstream file(filename);
+            if (!file.is_open()) {
+                cout << "Oshibka: ne udalos' otkryt' fail " << filename << endl;
+                return false;
+            }
+
+            // Пропускаем заголовок
+            string header;
+            getline(file, header);
+
+            double ti, xi;
+            char comma;
+            while (file >> ti >> comma >> xi) {
+                t.push_back(ti);
+                x.push_back(xi);
+            }
+
+            file.close();
+            cout << "Dannye iz " << filename << " uspeshno zagruzheny." << endl;
+            return true;
+        }
+
+        // Вычисление скорости через лямбда-функцию
+        vector<double> computeVelocity() const {
+            vector<double> velocity;
+            if (t.size() < 2) return velocity;
+
+            auto velLambda = [](double x1, double x2, double t1, double t2) {
+                return (x2 - x1) / (t2 - t1);
+            };
+
+            for (size_t i = 0; i < t.size() - 1; ++i) {
+                double v = velLambda(x[i], x[i + 1], t[i], t[i + 1]);
+                velocity.push_back(v);
+            }
+            // Последнее значение скорости равно предыдущему
+            velocity.push_back(velocity.back());
+
+            return velocity;
+        }
+
+        // Построение графика в GNUPlot
+        void plot() const {
+            // Создаем временный файл для данных
+            const string dataFile = "trajectory_data.csv";
+            ofstream out(dataFile);
+            out << "t,x\n";
+            for (size_t i = 0; i < t.size(); ++i) {
+                out << t[i] << "," << x[i] << endl;
+            }
+            out.close();
+
+            // Вызов GNUPlot
+            FILE* gnuplot = popen("gnuplot -persistent", "w");
+            fprintf(gnuplot, "set title 'Grafik x(t)'\n");
+            fprintf(gnuplot, "set xlabel 'Vremya t'\n");
+            fprintf(gnuplot, "set ylabel 'Koordinata x'\n");
+            fprintf(gnuplot, "plot '%s' using 1:2 with linespoints title 'Traektoriya'\n", dataFile.c_str());
+            pclose(gnuplot);
+        }
+    };
+
+    void run() {
+        cout << "=== Zadacha 1: Chtenie traektorii ===\n";
+        Trajectory traj;
+        if (traj.loadFromFile("traj.csv")) {
+            vector<double> v = traj.computeVelocity();
+            cout << "Skorost' vychislena. Kolichestvo tochek: " << v.size() << endl;
+            traj.plot();
+            cout << "Grafik postroen.\n";
+        }
+    }
+}
+
+int main() {
+    TrajectoryTask::run();
+    return 0;
+}
+
+
+//ЗАДАЧА 2
+#include <iostream>
+#include <fstream>
+#include <vector>
+#include <cmath>
+#include <cstdio>
+
+using namespace std;
+
+namespace SensorTask {
+
+    class SensorData {
+    public:
+        vector<double> t, h1, h2;
+
+        // Загрузка данных
+        bool loadFromFile(const string& filename) {
+            ifstream file(filename);
+            if (!file.is_open()) {
+                cout << "Oshibka: ne udalos' otkryt' fail " << filename << endl;
+                return false;
+            }
+
+            string header;
+            getline(file, header);
+
+            double ti, hi1, hi2;
+            char comma;
+            while (file >> ti >> comma >> hi1 >> comma >> hi2) {
+                t.push_back(ti);
+                h1.push_back(hi1);
+                h2.push_back(hi2);
+            }
+
+            file.close();
+            cout << "Dannye datchikov zagruzheny." << endl;
+            return true;
+        }
+
+        // Вычисление разницы через лямбду
+        void computeDifference(const string& outputFile) {
+            ofstream out(outputFile);
+            out << "t,dh\n";
+
+            auto diffLambda = [](double a, double b) {
+                return fabs(a - b);
+            };
+
+            for (size_t i = 0; i < t.size(); ++i) {
+                double dh = diffLambda(h1[i], h2[i]);
+                out << t[i] << "," << dh << endl;
+            }
+            out.close();
+            cout << "Fail s raznicey sohranen: " << outputFile << endl;
+        }
+
+        // Построение графиков
+        void plot() const {
+            FILE* gnuplot = popen("gnuplot -persistent", "w");
+            fprintf(gnuplot, "set title 'Sravnenie datchikov'\n");
+            fprintf(gnuplot, "set xlabel 'Vremya t'\n");
+            fprintf(gnuplot, "set ylabel 'Znachenie h'\n");
+            fprintf(gnuplot, "plot 'sensors.csv' using 1:2 with linespoints title 'Datchik 1', \
+                                 'sensors.csv' using 1:3 with linespoints title 'Datchik 2', \
+                                 'diff.csv' using 1:2 with linespoints title 'Raznica |h1-h2|'\n");
+            pclose(gnuplot);
+        }
+    };
+
+    void run() {
+        cout << "\n=== Zadacha 2: Sravnenie datchikov ===\n";
+        SensorData sensors;
+        if (sensors.loadFromFile("sensors.csv")) {
+            sensors.computeDifference("diff.csv");
+            sensors.plot();
+            cout << "Grafiki postroeny.\n";
+        }
+    }
+}
+
+int main() {
+    SensorTask::run();
+    return 0;
+}
+
+
+//ЗАДАЧА 3
+#include <iostream>
+#include <fstream>
+#include <vector>
+#include <algorithm>
+#include <cstdio>
+
+using namespace std;
+
+namespace FilterTask {
+
+    // Чтение исходных данных
+    vector<pair<double, double>> loadData(const string& filename) {
+        vector<pair<double, double>> data;
+        ifstream file(filename);
+        if (!file.is_open()) {
+            cout << "Oshibka: ne udalos' otkryt' fail " << filename << endl;
+            return data;
+        }
+
+        string header;
+        getline(file, header);
+
+        double t, h;
+        char comma;
+        while (file >> t >> comma >> h) {
+            data.emplace_back(t, h);
+        }
+
+        file.close();
+        cout << "Dannye vysoty zagruzheny." << endl;
+        return data;
+    }
+
+    // Фильтрация и построение графиков
+    void filterAndPlot(const vector<pair<double, double>>& original) {
+        vector<pair<double, double>> filtered;
+
+        // Лямбда-функция для фильтрации
+        auto filterLambda = [](const pair<double, double>& p) {
+            return p.second > 900 && p.second < 1100;
+        };
+
+        // Копируем только подходящие значения
+        copy_if(original.begin(), original.end(), back_inserter(filtered), filterLambda);
+
+        // Сохраняем отфильтрованные данные
+        ofstream out("filtered.csv");
+        out << "t,H\n";
+        for (const auto& p : filtered) {
+            out << p.first << "," << p.second << endl;
+        }
+        out.close();
+
+        cout << "Otfil'trovannye dannye sohraneny v filtered.csv" << endl;
+
+        // Создаем временный файл для исходных данных
+        ofstream origOut("original_plot.csv");
+        origOut << "t,H\n";
+        for (const auto& p : original) {
+            origOut << p.first << "," << p.second << endl;
+        }
+        origOut.close();
+
+        // GNUPlot
+        FILE* gnuplot = popen("gnuplot -persistent", "w");
+        fprintf(gnuplot, "set title 'Filtratsiya dannyh vysoty'\n");
+        fprintf(gnuplot, "set xlabel 'Vremya t'\n");
+        fprintf(gnuplot, "set ylabel 'Vysota H'\n");
+        fprintf(gnuplot, "plot 'original_plot.csv' using 1:2 with points title 'Ishodnye dannye', \
+                                 'filtered.csv' using 1:2 with linespoints title 'Otfil'trovannye'\n");
+        pclose(gnuplot);
+    }
+
+    void run() {
+        cout << "\n=== Zadacha 3: Filtratsiya dannyh ===\n";
+        vector<pair<double, double>> data = loadData("altitude.csv");
+        if (!data.empty()) {
+            filterAndPlot(data);
+            cout << "Grafiki postroeny.\n";
+        }
+    }
+}
+
+int main() {
+    FilterTask::run();
+    return 0;
+}
+
+
+//ЗАДАЧА 4
+#include <iostream>
+#include <fstream>
+#include <vector>
+#include <cmath>
+#include <cstdio>
+
+using namespace std;
+
+namespace NavigatorTask {
+
+    class Navigator {
+    public:
+        vector<double> t, x, y;
+
+        // Загрузка данных
+        bool loadFromFile(const string& filename) {
+            ifstream file(filename);
+            if (!file.is_open()) {
+                cout << "Oshibka: ne udalos' otkryt' fail " << filename << endl;
+                return false;
+            }
+
+            string header;
+            getline(file, header);
+
+            double ti, xi, yi;
+            char comma;
+            while (file >> ti >> comma >> xi >> comma >> yi) {
+                t.push_back(ti);
+                x.push_back(xi);
+                y.push_back(yi);
+            }
+
+            file.close();
+            cout << "Navigatsionnye dannye zagruzheny." << endl;
+            return true;
+        }
+
+        // Вычисление полной скорости
+        vector<double> computeTotalSpeed() const {
+            vector<double> speed;
+            if (t.size() < 2) return speed;
+
+            // Лямбда для скорости по одной оси
+            auto velLambda = [](double p1, double p2, double t1, double t2) {
+                return (p2 - p1) / (t2 - t1);
+            };
+
+            // Векторные скорости
+            vector<double> vx, vy;
+
+            for (size_t i = 0; i < t.size() - 1; ++i) {
+                double vxi = velLambda(x[i], x[i + 1], t[i], t[i + 1]);
+                double vyi = velLambda(y[i], y[i + 1], t[i], t[i + 1]);
+                vx.push_back(vxi);
+                vy.push_back(vyi);
+                speed.push_back(sqrt(vxi * vxi + vyi * vyi));
+            }
+
+            // Последнее значение
+            vx.push_back(vx.back());
+            vy.push_back(vy.back());
+            speed.push_back(speed.back());
+
+            return speed;
+        }
+
+        // Сохранение и построение графика
+        void saveAndPlot(const string& outputFile) {
+            vector<double> v = computeTotalSpeed();
+
+            ofstream out(outputFile);
+            out << "t,v\n";
+            for (size_t i = 0; i < t.size(); ++i) {
+                out << t[i] << "," << v[i] << endl;
+            }
+            out.close();
+
+            cout << "Fail so skorostyami sohranen: " << outputFile << endl;
+
+            // GNUPlot
+            FILE* gnuplot = popen("gnuplot -persistent", "w");
+            fprintf(gnuplot, "set title 'Polnaya skorost' dvizheniya'\n");
+            fprintf(gnuplot, "set xlabel 'Vremya t'\n");
+            fprintf(gnuplot, "set ylabel 'Skorost' v'\n");
+            fprintf(gnuplot, "plot '%s' using 1:2 with linespoints title 'v(t)'\n", outputFile.c_str());
+            pclose(gnuplot);
+        }
+    };
+
+    void run() {
+        cout << "\n=== Zadacha 4: Analiz skorosti navigatsii ===\n";
+        Navigator nav;
+        if (nav.loadFromFile("navigation.csv")) {
+            nav.saveAndPlot("speed.csv");
+            cout << "Grafik skorosti postroen.\n";
+        }
+    }
+}
+
+int main() {
+    NavigatorTask::run();
+    return 0;
+}
+
+
+//ЗАДАЧА 5
+#include <iostream>
+#include <fstream>
+#include <vector>
+#include <cmath>
+#include <cstdio>
+
+using namespace std;
+
+namespace MotionTask {
+
+    class MotionAnalyzer {
+    public:
+        vector<double> t, x, v, a;
+
+        // Загрузка данных
+        bool loadFromFile(const string& filename) {
+            ifstream file(filename);
+            if (!file.is_open()) {
+                cout << "Oshibka: ne udalos' otkryt' fail " << filename << endl;
+                return false;
+            }
+
+            string header;
+            getline(file, header);
+
+            double ti, xi;
+            char comma;
+            while (file >> ti >> comma >> xi) {
+                t.push_back(ti);
+                x.push_back(xi);
+            }
+
+            file.close();
+            cout << "Dannye dvizheniya zagruzheny." << endl;
+            return true;
+        }
+
+        // Вычисление скорости через лямбду
+        void computeVelocity() {
+            v.clear();
+            if (t.size() < 2) return;
+
+            auto velLambda = [](double x1, double x2, double t1, double t2) {
+                return (x2 - x1) / (t2 - t1);
+            };
+
+            for (size_t i = 0; i < t.size() - 1; ++i) {
+                v.push_back(velLambda(x[i], x[i + 1], t[i], t[i + 1]));
+            }
+            v.push_back(v.back()); // последнее значение
+        }
+
+        // Вычисление ускорения через лямбду
+        void computeAcceleration() {
+            a.clear();
+            if (v.size() < 2) return;
+
+            auto accLambda = [](double v1, double v2, double t1, double t2) {
+                return (v2 - v1) / (t2 - t1);
+            };
+
+            for (size_t i = 0; i < t.size() - 1; ++i) {
+                a.push_back(accLambda(v[i], v[i + 1], t[i], t[i + 1]));
+            }
+            a.push_back(a.back()); // последнее значение
+        }
+
+        // Сохранение результатов
+        void saveResults(const string& filename) {
+            ofstream out(filename);
+            out << "t,x,v,a\n";
+            for (size_t i = 0; i < t.size(); ++i) {
+                out << t[i] << "," << x[i] << "," << v[i] << "," << a[i] << endl;
+            }
+            out.close();
+            cout << "Obrabotannye dannye sohraneny v " << filename << endl;
+        }
+
+        // Построение графиков
+        void plot() const {
+            FILE* gnuplot = popen("gnuplot -persistent", "w");
+            fprintf(gnuplot, "set title 'Analiz dvizheniya: skorost' i uskorenie'\n");
+            fprintf(gnuplot, "set xlabel 'Vremya t'\n");
+            fprintf(gnuplot, "set ylabel 'Znachenie'\n");
+            fprintf(gnuplot, "plot 'motion_processed.csv' using 1:3 with linespoints title 'Skorost' v(t)', \
+                                 'motion_processed.csv' using 1:4 with linespoints title 'Uskorenie a(t)'\n");
+            pclose(gnuplot);
+        }
+    };
+
+    void run() {
+        cout << "\n=== Zadacha 5: Analiz dvizheniya ===\n";
+        MotionAnalyzer motion;
+        if (motion.loadFromFile("motion.csv")) {
+            motion.computeVelocity();
+            cout << "Skorost' vychislena.\n";
+            motion.computeAcceleration();
+            cout << "Uskorenie vychisleno.\n";
+            motion.saveResults("motion_processed.csv");
+            motion.plot();
+            cout << "Grafiki postroeny.\n";
+        }
+    }
+}
+
+int main() {
+    MotionTask::run();
+    return 0;
+}
